@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RunwayLab — Interactive Runway Capacity &amp; Delay Simulator</title>
+<meta name="description" content="Explore why airport delay explodes near runway capacity. A deterministic queueing simulator: arrivals, departures, separation minima, weather, single vs dual runway.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="hero">
+  <div class="hero-in">
+    <div class="badge">STEM FOR TOMORROW · ENGINEERING &amp; INFRASTRUCTURE</div>
+    <h1>✈ RunwayLab</h1>
+    <p class="tag">Why does a 10% busier airport feel <em>twice</em> as delayed?<br>
+    An interactive runway-capacity &amp; delay simulator — queueing theory you can fly.</p>
+    <div class="scenarios" role="group" aria-label="What-if scenarios">
+      <span>Try a scenario:</span>
+      <button data-scenario="normal">☀ Normal day</button>
+      <button data-scenario="fog">🌫 Fog bank</button>
+      <button data-scenario="peak">⏰ Peak bank</button>
+      <button data-scenario="dual">🛬🛬 Second runway</button>
+      <button data-scenario="tight">⚡ Tight separation</button>
+    </div>
+  </div>
+</header>
+
+<main class="layout">
+  <aside class="panel controls" aria-label="Simulation controls">
+    <h2>Controls</h2>
+    <label>Arrival rate <output id="o-arrivalRate"></output>
+      <input type="range" id="c-arrivalRate" min="4" max="45" step="1">
+      <small>Arrivals scheduled per hour (λ). Departures are added by the mix below.</small></label>
+    <label>Mixed operations — departure share <output id="o-depShare"></output>
+      <input type="range" id="c-depShare" min="0" max="0.8" step="0.05">
+      <small>Share of all movements that are departures. Mixing arrivals &amp; departures on one runway wastes gaps.</small></label>
+    <label>Separation minimum <output id="o-separationSec"></output>
+      <input type="range" id="c-separationSec" min="40" max="180" step="5">
+      <small>Minimum time gap between movements (wake-vortex / radar separation).</small></label>
+    <label>Runway occupancy time <output id="o-occupancySec"></output>
+      <input type="range" id="c-occupancySec" min="30" max="120" step="5">
+      <small>How long a landing aircraft physically occupies the runway before vacating.</small></label>
+    <label>Wind / weather factor <output id="o-weather"></output>
+      <input type="range" id="c-weather" min="0.9" max="2" step="0.05">
+      <small>1.0 = good weather. Fog or strong crosswind stretches every gap.</small></label>
+    <div class="row">
+      <span>Runways</span>
+      <div class="seg" role="group" aria-label="Number of runways">
+        <button id="rwy1" class="on">1 runway</button><button id="rwy2">2 runways</button>
+      </div>
+    </div>
+    <div class="row">
+      <label class="inline">Seed <input type="number" id="c-seed" min="1" max="999999"></label>
+      <button id="btn-seed" title="Random seed">🎲 New seed</button>
+    </div>
+    <p class="note">Same seed + same settings = identical traffic, every time. That makes experiments reproducible — change one knob, compare fairly.</p>
+    <button id="btn-csv" class="primary">⬇ Export movements CSV</button>
+    <button id="btn-copy">📋 Copy results summary</button>
+  </aside>
+
+  <section class="main-col">
+    <div class="kpis" id="kpis"></div>
+    <div class="panel">
+      <div class="panel-head"><h2>Live runway</h2>
+        <div class="playback">
+          <button id="btn-play">⏸ Pause</button>
+          <label>Speed <select id="sel-speed">
+            <option value="30">30×</option><option value="60" selected>60×</option>
+            <option value="180">180×</option><option value="600">600×</option></select></label>
+          <span id="clock" class="clock">T+0:00</span>
+        </div></div>
+      <canvas id="viz" width="980" height="360" aria-label="Animated runway with arrival and departure queues"></canvas>
+      <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Scrub simulated time">
+      <div class="legend"><span class="dot arr"></span> Arrival (holding / landing)
+        <span class="dot dep"></span> Departure (taxi queue / take-off)
+        <span id="queue-now" class="queue-now"></span></div>
+    </div>
+
+    <div class="charts">
+      <div class="panel"><h2>Delay vs demand — the hockey stick</h2>
+        <canvas id="chart-delay" width="470" height="300"></canvas>
+        <p class="note">Analytic M/D/c queueing curve. Delay stays small until demand nears capacity, then explodes. The dot is where you are now.</p></div>
+      <div class="panel"><h2>Queue length over time</h2>
+        <canvas id="chart-queue" width="470" height="300"></canvas>
+        <p class="note">Aircraft waiting (holding + taxi queue) each simulated minute in this seeded run.</p></div>
+    </div>
+
+    <div class="panel insight"><h2>🧭 What is happening?</h2><div id="insight"></div></div>
+
+    <div class="panel math">
+      <h2>The math, in plain language</h2>
+      <div class="math-grid">
+        <div><h3>1 · Capacity is a gap, not a place</h3>
+          <p>A runway is a single server. If movements must be spaced by an average
+          headway <code>E[h]</code> seconds, saturation capacity is</p>
+          <p class="eq">μ = 3600 / E[h] &nbsp;movements/hour</p>
+          <p><code>E[h]</code> mixes four pair types — ARR→ARR (separation), DEP→DEP,
+          ARR→DEP (must wait for occupancy), DEP→ARR (wake) — weighted by the
+          arrival/departure mix, then stretched by weather.</p></div>
+        <div><h3>2 · Utilization ρ decides everything</h3>
+          <p class="eq">ρ = λ / (c·μ)</p>
+          <p>λ = total demand/hour, c = runways. At ρ = 0.5 the runway is idle half
+          the time and queues melt away. At ρ → 1 there is no slack left to absorb
+          randomness, so one late aircraft delays every aircraft behind it.</p></div>
+        <div><h3>3 · Why delay explodes (M/D/c)</h3>
+          <p class="eq">W<sub>q</sub> ≈ 0.55 · C(c,ρ) / (c·μ·(1−ρ))</p>
+          <p>Poisson arrivals (M), near-deterministic service (D), c runways.
+          The killer is <code>1/(1−ρ)</code>: going from ρ=0.8 to ρ=0.9 more than
+          doubles waiting; at ρ ≥ 1 the queue grows forever. That is the hockey
+          stick in the chart above — and why “just add a few more flights” breaks hubs.</p></div>
+        <div><h3>4 · Two models, cross-checked</h3>
+          <p>The animation is a <strong>discrete-event simulation</strong>: seeded
+          Poisson arrival/departure streams, first-come-first-served, each movement
+          assigned to the earliest free runway respecting pair headways. The curve
+          is the <strong>analytic</strong> approximation. When they roughly agree,
+          you can trust both; the CSV lets you audit every movement.</p></div>
+      </div>
+      <h3>Assumptions &amp; limitations</h3>
+      <ul>
+        <li>Single aircraft class — no wake categories (heavy vs light), no sequencing optimization (e.g. position shifting), FCFS only.</li>
+        <li>Poisson demand is memoryless; real banks are scheduled in waves, so peak delay can be worse.</li>
+        <li>No taxiway, gate, airspace or downstream constraints; weather is one multiplier, not a forecast.</li>
+        <li>Educational model for intuition and order-of-magnitude capacity — not for operational planning.</li>
+      </ul>
+    </div>
+  </section>
+</main>
+<footer>RunwayLab · built by an air-traffic-control undergraduate · fully offline, no tracking, no external assets ·
+  model &amp; tests in the GitHub repo (<code>node test.js</code>)</footer>
+<script src="sim.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
